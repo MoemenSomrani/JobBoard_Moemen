@@ -1,7 +1,5 @@
-
+# Dev override: expose MySQL on stable 3306 host port
 services:
-###> doctrine/doctrine-bundle ###
-  database:
+  mysql:
     ports:
-      - "5432"
-###< doctrine/doctrine-bundle ###
+      - "3306:3306"
