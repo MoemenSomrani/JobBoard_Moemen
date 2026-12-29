@@ -12,6 +12,21 @@ HOST = os.getenv("HOST", "localhost")
 EUREKA_SERVER = os.getenv("EUREKA_SERVER", "http://localhost:8761/eureka")
 
 
+import socket
+
+def get_local_ip():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
+
+IP_ADDR = get_local_ip()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Au demarrage : enregistrement dans Eureka
@@ -20,7 +35,7 @@ async def lifespan(app: FastAPI):
         app_name="NOTIFICATION",
         instance_id=f"{HOST}:notification:{PORT}",
         instance_host=HOST,
-        instance_ip="127.0.0.1",
+        instance_ip=IP_ADDR,
         instance_port=PORT,
         status_page_url=f"http://{HOST}:{PORT}/api/notifications/hello",
         health_check_url=f"http://{HOST}:{PORT}/api/notifications/hello",
