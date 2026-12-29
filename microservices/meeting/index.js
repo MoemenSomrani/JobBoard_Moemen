@@ -17,12 +17,25 @@ app.get('/api/meetings/hello', (req, res) => {
 });
 
 // Configuration du client Eureka
+// Resolve container IP dynamically so Eureka registration works inside Docker
+const os = require('os');
+function getLocalIp() {
+  const ifaces = os.networkInterfaces();
+  for (const name of Object.keys(ifaces)) {
+    for (const iface of ifaces[name]) {
+      if (iface.family === 'IPv4' && !iface.internal) return iface.address;
+    }
+  }
+  return '127.0.0.1';
+}
+const IP_ADDR = getLocalIp();
+
 const client = new Eureka({
   instance: {
     app: 'MEETING', // nom du service dans Eureka
     instanceId: `${HOST}:meeting:${PORT}`, // unique pour chaque instance
     hostName: HOST,
-    ipAddr: '127.0.0.1',
+    ipAddr: IP_ADDR,
     statusPageUrl: `http://${HOST}:${PORT}/api/meetings/hello`,
     healthCheckUrl: `http://${HOST}:${PORT}/api/meetings/hello`,
     port: {

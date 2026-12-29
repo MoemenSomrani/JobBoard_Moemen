@@ -19,9 +19,10 @@ spring:
         webflux:
           # Spring Cloud 2025 : prefixe "spring.cloud.gateway.server.webflux"
           # (ancien prefixe de l'enonce : "spring.cloud.gateway")
-          # Depuis Gateway 4.3, les en-tetes X-Forwarded-* ne sont ajoutes que pour des clients
-          # de confiance. En local : la machine elle-meme (IPv4 et IPv6).
-          trusted-proxies: 127\.0\.0\.1|0:0:0:0:0:0:0:1
+          # In Docker, the gateway container sits behind the Docker bridge (172.x.x.x)
+          # and receives requests from other containers on the same network.
+          # Trusting the whole RFC-1918 172.16/12 block covers standard Docker subnets.
+          trusted-proxies: "127\\.0\\.0\\.1|0:0:0:0:0:0:0:1|172\\.\\d+\\.\\d+\\.\\d+"
           x-forwarded:
             # pas de X-Forwarded-Prefix : Swagger "Try it out" appelle /api/... via la Gateway
             prefix-enabled: false
