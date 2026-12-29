@@ -1,20 +1,45 @@
+# Minimal compose for Symfony only (database + app).
+# For the full stack (microservices + RabbitMQ + Keycloak + SonarQube)
+# use: docker compose -f docker-compose.full.yml up --build -d
 
 services:
-###> doctrine/doctrine-bundle ###
-  database:
-    image: postgres:${POSTGRES_VERSION:-16}-alpine
+  mysql:
+    image: mysql:8.0
+    container_name: jobboard-mysql
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-app}
-      # You should definitely change the password in production
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-!ChangeMe!}
-      POSTGRES_USER: ${POSTGRES_USER:-app}
+      MYSQL_ROOT_PASSWORD: ""
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      MYSQL_DATABASE: jobboard_amine
+    ports:
+      - "3306:3306"
     volumes:
-      - database_data:/var/lib/postgresql/data:rw
-      # You may use a bind-mounted host directory instead, so that it is harder to accidentally remove the volume and lose all your data!
-      # - ./docker/db/data:/var/lib/postgresql/data:rw
-###< doctrine/doctrine-bundle ###
+      - mysql_data:/var/lib/mysql
+      - ./docker/mysql-init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
+      interval: 10s
+      retries: 10
+      start_period: 30s
+
+  symfony:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: jobboard-symfony
+    restart: unless-stopped
+    environment:
+      APP_ENV: dev
+      APP_SECRET: b0c3ba98db60152c79cabfc654416ef2
+      DATABASE_URL: "mysql://root:@mysql:3306/jobboard_amine?serverVersion=8.0&charset=utf8mb4"
+    ports:
+      - "8000:80"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - .:/var/www/html
+      - /var/www/html/vendor
 
 volumes:
-###> doctrine/doctrine-bundle ###
-  database_data:
-###< doctrine/doctrine-bundle ###
+  mysql_data:

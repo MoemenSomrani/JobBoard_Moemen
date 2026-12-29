@@ -1,0 +1,229 @@
+################################################################################
+#  JobBoard – Full Docker Compose
+#  Runs the complete stack: Symfony monolith + all microservices + infrastructure
+#
+#  Usage:
+#    docker compose -f docker-compose.full.yml up --build -d
+#    docker compose -f docker-compose.full.yml logs -f
+#    docker compose -f docker-compose.full.yml down -v   # removes volumes too
+#
+#  URLs once running:
+#    Symfony monolith    http://localhost:8000
+#    Eureka dashboard    http://localhost:8761
+#    Swagger (Gateway)   http://localhost:8085/swagger-ui.html
+#    RabbitMQ UI         http://localhost:15672  (guest / guest)
+#    Keycloak            http://localhost:8180   (admin / admin)
+#    SonarQube           http://localhost:9000   (admin / admin)
+#    phpMyAdmin          http://localhost:8888
+################################################################################
+
+services:
+
+  # ─────────────────────────────────────────────────────
+  # INFRASTRUCTURE
+  # ─────────────────────────────────────────────────────
+
+  mysql:
+    image: mysql:8.0
+    container_name: jobboard-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ""
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      MYSQL_DATABASE: jobboard_amine
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      # Create jobdb (for the Job microservice) alongside jobboard_amine
+      - ./docker/mysql-init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
+      interval: 10s
+      retries: 10
+      start_period: 30s
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: jobboard-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      retries: 10
+      start_period: 20s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: jobboard-keycloak
+    command: start-dev
+    restart: unless-stopped
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+    ports:
+      - "8180:8080"
+
+  sonarqube:
+    image: sonarqube:lts-community
+    container_name: jobboard-sonarqube
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_logs:/opt/sonarqube/logs
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: jobboard-phpmyadmin
+    restart: unless-stopped
+    environment:
+      PMA_HOST: mysql
+      PMA_USER: root
+      PMA_PASSWORD: ""
+    ports:
+      - "8888:80"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # ─────────────────────────────────────────────────────
+  # SYMFONY MONOLITH
+  # ─────────────────────────────────────────────────────
+
+  symfony:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: jobboard-symfony
+    restart: unless-stopped
+    environment:
+      APP_ENV: dev
+      APP_SECRET: b0c3ba98db60152c79cabfc654416ef2
+      DATABASE_URL: "mysql://root:@mysql:3306/jobboard_amine?serverVersion=8.0&charset=utf8mb4"
+    ports:
+      - "8000:80"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      # Hot-reload source in dev (remove for prod)
+      - .:/var/www/html
+      - /var/www/html/vendor  # keep container's vendor
+
+  # ─────────────────────────────────────────────────────
+  # MICROSERVICES – start order: eureka → candidat/job → gateway
+  # ─────────────────────────────────────────────────────
+
+  eureka:
+    build:
+      context: ./microservices/eureka-server
+      dockerfile: Dockerfile
+    container_name: jobboard-eureka
+    restart: unless-stopped
+    ports:
+      - "8761:8761"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8761/actuator/health || exit 1"]
+      interval: 15s
+      retries: 10
+      start_period: 60s
+
+  candidat:
+    build:
+      context: ./microservices/candidat
+      dockerfile: Dockerfile
+    container_name: jobboard-candidat
+    restart: unless-stopped
+    environment:
+      SPRING_RABBITMQ_HOST: rabbitmq
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka
+    ports:
+      - "8081:8081"
+    depends_on:
+      eureka:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  job:
+    build:
+      context: ./microservices/job
+      dockerfile: Dockerfile
+    container_name: jobboard-job
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/jobdb?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC"
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ""
+      SPRING_RABBITMQ_HOST: rabbitmq
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka
+    ports:
+      - "8082:8082"
+    depends_on:
+      eureka:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  meeting:
+    build:
+      context: ./microservices/meeting
+      dockerfile: Dockerfile
+    container_name: jobboard-meeting
+    restart: unless-stopped
+    environment:
+      PORT: "8083"
+      HOST: meeting
+      EUREKA_HOST: eureka
+      EUREKA_PORT: "8761"
+    ports:
+      - "8083:8083"
+    depends_on:
+      eureka:
+        condition: service_healthy
+
+  notification:
+    build:
+      context: ./microservices/notification
+      dockerfile: Dockerfile
+    container_name: jobboard-notification
+    restart: unless-stopped
+    environment:
+      PORT: "8084"
+      HOST: notification
+      EUREKA_SERVER: http://eureka:8761/eureka
+    ports:
+      - "8084:8084"
+    depends_on:
+      eureka:
+        condition: service_healthy
+
+  gateway:
+    build:
+      context: ./microservices/gateway
+      dockerfile: Dockerfile
+    container_name: jobboard-gateway
+    restart: unless-stopped
+    environment:
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka:8761/eureka
+    ports:
+      - "8085:8085"
+    depends_on:
+      eureka:
+        condition: service_healthy
+      candidat:
+        condition: service_started
+      job:
+        condition: service_started
+
+volumes:
+  mysql_data:
+  sonarqube_data:
+  sonarqube_logs:
