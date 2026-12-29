@@ -30,12 +30,12 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ""
       MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
-      MYSQL_DATABASE: jobboard_amine
+      MYSQL_DATABASE: jobboard_moomen
     ports:
       - "3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-      # Create jobdb (for the Job microservice) alongside jobboard_amine
+      # Create jobdb (for the Job microservice) alongside jobboard_moomen
       - ./docker/mysql-init:/docker-entrypoint-initdb.d
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
@@ -104,7 +104,7 @@ services:
     environment:
       APP_ENV: dev
       APP_SECRET: b0c3ba98db60152c79cabfc654416ef2
-      DATABASE_URL: "mysql://root:@mysql:3306/jobboard_amine?serverVersion=8.0&charset=utf8mb4"
+      DATABASE_URL: "mysql://root:@mysql:3306/jobboard_moomen?serverVersion=8.0&charset=utf8mb4"
     ports:
       - "8000:80"
     depends_on:
